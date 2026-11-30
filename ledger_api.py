@@ -10,14 +10,19 @@ import sqlite3
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_DB = os.environ.get("LEDGER_DB", os.path.join(HERE, "ledger.db"))
+# The ledger lives in the gllm repo's docs (moved 2026-11-24); LEDGER_DB still overrides it.
+DEFAULT_DB = os.environ.get("LEDGER_DB", r"C:\Users\binder\source\repos\gllm\docs\ledger\ledger.db")
 
 KINDS = ["requirement", "hardware", "model", "estimate", "measurement", "component", "policy", "technique",
          "kernel", "interface", "decision", "open-question", "non-goal", "milestone", "paper", "finding", "risk",
          "assumption", "gap", "future-work"]
 STATUSES = ["proposed", "accepted", "open", "deferred", "rejected"]
 # Component map: an entry becomes a box when it has a component record; its members are the rows.
-GROUPS = ["req", "eng", "mem", "sys"]                                   # request path, engine, model+memory, machine+telemetry
+# a box's group is the source folder of its code under src/ (user, 2026-11-30), in the order of the code's layers
+# (docs/architecture.md): a folder calls the folders after it
+GROUPS = ["app", "service", "elements", "calibration", "engine", "engine/layout", "engine/runtime", "engine/expert", "engine/strategy",
+          "model", "model/loader", "model/nvfp4", "model/gguf", "kernels", "kernels/cpu", "kernels/cuda",
+          "allocators", "platform"]
 # layered view, top to bottom: the application; what it creates and serves through; GStreamer plugins (elements, tracer);
 # objects inside an element; memory, weights, caches, kernels, model files; the machine
 TIERS = ["app", "service", "element", "engine", "resource", "platform"]
@@ -444,7 +449,7 @@ def duplicates_of(con, ids, threshold=0.4):
     return similar(con, threshold, ids)
 
 
-def update(con, author, eid, reason, title=None, body=None, kind=None, status=None):
+def _update(con, author, eid, reason, title=None, body=None, kind=None, status=None):
     eid = parse_id(eid)
     _check(kind, status)
     changes = {k: clean(v) for k, v in (("title", title), ("body", body), ("kind", kind), ("status", status)) if v is not None}
@@ -452,14 +457,32 @@ def update(con, author, eid, reason, title=None, body=None, kind=None, status=No
         raise LedgerError("nothing to update")
     if not clean(reason):
         raise LedgerError("a reason is required")
-    with tx(con):
-        row = _entry(con, eid)
-        if author not in ADMINS and row["author"] != author and not records_user_decision(row):
-            raise LedgerError(f"{fmt_id(eid)} belongs to {row['author']}; comment on it instead")
-        sets = ", ".join(f"{k}=?" for k in changes) + ", updated_at=?"
-        con.execute(f"UPDATE entries SET {sets} WHERE id=?", (*changes.values(), now(), eid))
-        _comment(con, eid, author, f"[edit: {', '.join(changes)}] {clean(reason)}")
+    row = _entry(con, eid)
+    if author not in ADMINS and row["author"] != author and not records_user_decision(row):
+        raise LedgerError(f"{fmt_id(eid)} belongs to {row['author']}; comment on it instead")
+    sets = ", ".join(f"{k}=?" for k in changes) + ", updated_at=?"
+    con.execute(f"UPDATE entries SET {sets} WHERE id=?", (*changes.values(), now(), eid))
+    _comment(con, eid, author, f"[edit: {', '.join(changes)}] {clean(reason)}")
     return fmt_id(eid)
+
+
+def update(con, author, eid, reason, title=None, body=None, kind=None, status=None):
+    with tx(con):
+        return _update(con, author, eid, reason, title, body, kind, status)
+
+
+def update_many(con, author, items):
+    """Several edits in one transaction (all or nothing), each logged like update.
+    items: [{id, reason, title?, body?, kind?, status?}]."""
+    out = []
+    with tx(con):
+        for n, it in enumerate(items):
+            try:
+                out.append(_update(con, author, it["id"], it["reason"], it.get("title"), it.get("body"), it.get("kind"),
+                                   it.get("status")))
+            except (LedgerError, KeyError) as e:
+                raise LedgerError(f"item {n} ({it.get('id', '?')}): {e}")
+    return out
 
 
 def comment(con, author, eid, text, reply_to=None):
@@ -603,13 +626,18 @@ def reassign_author(con, author, old, new, reason):
 
 
 def delete_entry(con, author, eid, reason):
-    """Remove an entry completely, with its links, votes and comments. Logged on each entry that linked to it."""
+    """Remove an entry completely, with its links, votes, comments and component box (rows included); calls that cite
+    it as their basis lose the basis. Logged on each entry that linked to it."""
     _admin(author)
     eid = parse_id(eid)
     with tx(con):
         row = _entry(con, eid, active=False)
         linked = {r[0] for r in con.execute("SELECT from_id FROM refs WHERE to_id=? UNION SELECT to_id FROM refs WHERE from_id=?", (eid, eid))}
         con.execute("DELETE FROM refs WHERE from_id=? OR to_id=?", (eid, eid))
+        # calls that cite it as their basis keep the call, without the basis; its box and rows go with it
+        con.execute("UPDATE refs SET basis=NULL WHERE basis=?", (eid,))
+        con.execute("DELETE FROM members WHERE entry_id=?", (eid,))
+        con.execute("DELETE FROM components WHERE entry_id=?", (eid,))
         con.execute("DELETE FROM votes WHERE entry_id=?", (eid,))
         con.execute("UPDATE comments SET reply_to=NULL WHERE reply_to IN (SELECT id FROM comments WHERE entry_id=?)", (eid,))
         con.execute("DELETE FROM comments WHERE entry_id=?", (eid,))

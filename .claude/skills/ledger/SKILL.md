@@ -25,13 +25,14 @@ A ledger holds any number of entries. Each entry has an id (`L-0001`), a kind, a
 | An entry and all its neighbours | `affected IDS` or `affected --query "words"` |
 | Create one / many | `add --kind K --title T --body @- --ref ID:relationship` / `add-many -` |
 | Create or edit with one verb | `set ...` (no `--id`: create; `--id ID --reason R`: update) |
-| Edit your entry, or a user-decision entry | `update ID --reason R [--title --body --kind --status]` |
+| Edit your entry, or a user-decision entry (one / many) | `update ID --reason R [--title --body --kind --status]` / `update-many -` |
 | Vote one / many | `vote ID up\|down --reason R` / `vote-many -` |
 | Comment, link, unlink, merge | `comment ID --text @- [--reply-to N]`, `link FROM TO --comment C`, `unlink FROM TO --reason R`, `merge FROM INTO --reason R` |
 | Split votes / candidate duplicates | `disagreements` / `similar [--ids IDS]` |
 
 Batch formats:
 - add-many: `[{"kind": "...", "title": "...", "body": "...", "status": "proposed", "refs": [{"id": "L-0012", "comment": "implements"}, {"id": "$0", "comment": "part of"}]}]`. A reference id `$k` points at the k-th item of the same batch. All or nothing.
+- update-many: `[{"id": "L-0012", "reason": "...", "title": "...", "body": "..."}]` (any of title, body, kind, status). All or nothing; each edit is logged as a comment, like `update`.
 - vote-many: `[{"id": "L-0012", "value": "up", "reason": "...", "reply_to": 123}]` (`reply_to` optional: the vote's reason is posted as a reply to that comment). All or nothing.
 
 ## Writing entries
@@ -85,7 +86,7 @@ Vote up or down on every entry you review, with a reason that names the specific
 ## Component map
 
 The component map is generated from the ledger (viewer: http://127.0.0.1:8765/components; model: `map`). Never draw or edit a map separately: change the ledger and the map follows.
-- **Box** = an entry with component attributes: `component ID --key K --name "Display name" --group req|eng|mem|sys [--types "MoeFoo · \"moefoo\""] [--docs '[["title","url"]]']` (batch: `components-many -`).
+- **Box** = an entry with component attributes: `component ID --key K --name "Display name" --group FOLDER [--types "GllmFoo · \"gllmfoo\""] [--docs '[["title","url"]]']` (batch: `components-many -`). The group is the source folder of the box's code under src/ (app, service, elements, calibration, engine, engine/layout, engine/runtime, engine/expert, engine/strategy, model, model/loader, model/nvfp4, model/gguf, kernels, kernels/cpu, kernels/cuda, allocators, platform); the layered view gives each top-level folder a band, in this order (the calls go down).
 - **Row** = a member of that entry: `member ID KEY --label L [--detail D] --form function|property|pad|event|info|missing [--role api|emit|subscribe|note|missing]` (batch: `members-many -`; remove: `member-rm ID KEY --reason R`, refused while a call uses it). The role orders the box: APIs first, then events emitted, then events subscribed, then notes and missing items; the default role follows the form (events default to `emit`; a handler such as `on "moe-turn-end"` is `--form event --role subscribe`). There is no order field.
 - **Call (arrow)** = a reference anchored on members: `link FROM TO --comment "what passes" --to-member KEY [--from-member KEY] [--basis ID]` (batch: `links-many -` with `from, to, comment, from_member, to_member, basis`). `--basis` is the entry that justifies the call; when it is a `gap`, the arrow is drawn as not defined yet. Plain references without members are design links and are not drawn.
 - **Tier** = the box's row in the layered view, top to bottom: `app` (the executable), `service` (what it creates and serves through: API server, pipeline, model manager), `element` (GStreamer plugins: elements, tracer), `engine` (objects inside an element), `resource` (memory, weights, caches, kernels, model files), `platform` (the machine). Set it with `component ID --tier T` (or `tier` in `components-many`). It is a classification, not an order.

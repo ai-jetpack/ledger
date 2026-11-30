@@ -130,6 +130,8 @@ def build_parser():
     s = cmd("update", "edit an entry (logged as a comment)")
     s.add_argument("id"); s.add_argument("--reason", required=True); s.add_argument("--title"); s.add_argument("--body")
     s.add_argument("--kind"); s.add_argument("--status")
+    s = cmd("update-many", "several edits from a JSON array: [{id,reason,title?,body?,kind?,status?}] (all or nothing)")
+    s.add_argument("src", help="JSON file, or - for stdin")
     s = cmd("show", "entries in full", aliases=["get"])
     s.add_argument("ids", nargs="+"); s.add_argument("--comments", default="all", help="all | none | N (last N)")
     s = cmd("list", "one line per entry", aliases=["find"])
@@ -152,7 +154,10 @@ def build_parser():
     s = cmd("unlink", "remove a reference"); s.add_argument("frm", metavar="FROM"); s.add_argument("to"); s.add_argument("--reason", required=True)
     s.add_argument("--from-member"); s.add_argument("--to-member")
     s = cmd("component", "make an entry a box on the component map, or change its map attributes")
-    s.add_argument("id"); s.add_argument("--key"); s.add_argument("--name"); s.add_argument("--group", help="req | eng | mem | sys")
+    s.add_argument("id"); s.add_argument("--key"); s.add_argument("--name"); s.add_argument("--group", help="the source folder under src/: app | service | elements | calibration | engine | "
+                   "engine/layout | engine/runtime | engine/expert | engine/strategy | model | model/loader | model/nvfp4 | "
+                   "model/gguf | kernels | "
+                   "kernels/cpu | kernels/cuda | allocators | platform")
     s.add_argument("--tier", help="row in the layered view: " + " | ".join(A.TIERS))
     s.add_argument("--types", help="type and element names shown under the title"); s.add_argument("--docs", help='JSON: [["title","url"], ...]')
     s = cmd("components-many", "map attributes from a JSON array: [{id,key,name,group,tier?,types?,docs?}]"); s.add_argument("src")
@@ -216,6 +221,10 @@ def main():
                 print(out); print_dups(con, [out]); return
         elif c == "update":
             out = A.update(con, author, a.id, text(a.reason), a.title, text(a.body), a.kind, a.status)
+        elif c == "update-many":
+            out = A.update_many(con, author, load_json(a.src))
+            if not as_json:
+                print(f"{len(out)} entries updated"); return
         elif c == "show":
             out = A.get(con, a.ids, comments=comments_arg(a.comments))
         elif c == "list":

@@ -11,16 +11,27 @@
   --bg:#eef1f3; --panel:#ffffff; --ink:#17212b; --muted:#5b6873; --line:#c9d1d7; --edge:#8796a2; --row:#f4f6f8; --grid:#dfe4e8;
   --req:#2f6fb0; --req-bg:#e3eefa; --eng:#a4542a; --eng-bg:#fbebe1; --mem:#2f7d5b; --mem-bg:#e1f3e9;
   --sys:#6a5aa8; --sys-bg:#ece8f9; --gap:#b23a3a; --gap-bg:#fbe8e8; --hi:#d98a00;
+  --f-app:#8a6d00; --f-app-bg:#f8f0d0; --f-service:#2f6fb0; --f-service-bg:#e3eefa; --f-elements:#9c3d8f; --f-elements-bg:#f7e6f4;
+  --f-calibration:#5d7a1a; --f-calibration-bg:#eef4dc; --f-engine:#a4542a; --f-engine-bg:#fbebe1; --f-allocators:#2f7d5b; --f-allocators-bg:#e1f3e9;
+  --f-kernels:#6a5aa8; --f-kernels-bg:#ece8f9; --f-model:#1f7a8c; --f-model-bg:#dff1f4; --f-platform:#5b6670; --f-platform-bg:#e8ecef;
   --sans:system-ui,"Segoe UI",sans-serif; --mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   --bg:#101519; --panel:#1a2128; --ink:#e3e8ec; --muted:#97a3ad; --line:#2f3a44; --edge:#6d7c88; --row:#212a31; --grid:#1b2228;
   --req:#7fb2e6; --req-bg:#1b2a3a; --eng:#e6a07a; --eng-bg:#35241b; --mem:#7cc9a4; --mem-bg:#18302a;
-  --sys:#b3a6ec; --sys-bg:#27233d; --gap:#f08a8a; --gap-bg:#3a1f22; --hi:#f2b84b; color-scheme:dark}}
+  --sys:#b3a6ec; --sys-bg:#27233d; --gap:#f08a8a; --gap-bg:#3a1f22; --hi:#f2b84b; color-scheme:dark;
+  --f-app:#e0c25a; --f-app-bg:#33290f; --f-service:#7fb2e6; --f-service-bg:#1b2a3a; --f-elements:#e08ad3; --f-elements-bg:#3a1f35;
+  --f-calibration:#b4d36e; --f-calibration-bg:#26301a; --f-engine:#e6a07a; --f-engine-bg:#35241b; --f-allocators:#7cc9a4; --f-allocators-bg:#18302a;
+  --f-kernels:#b3a6ec; --f-kernels-bg:#27233d; --f-model:#7fd0de; --f-model-bg:#14303a; --f-platform:#a9b4bd; --f-platform-bg:#262d33;
+}}
 :root[data-theme="dark"]{
   --bg:#101519; --panel:#1a2128; --ink:#e3e8ec; --muted:#97a3ad; --line:#2f3a44; --edge:#6d7c88; --row:#212a31; --grid:#1b2228;
   --req:#7fb2e6; --req-bg:#1b2a3a; --eng:#e6a07a; --eng-bg:#35241b; --mem:#7cc9a4; --mem-bg:#18302a;
-  --sys:#b3a6ec; --sys-bg:#27233d; --gap:#f08a8a; --gap-bg:#3a1f22; --hi:#f2b84b; color-scheme:dark}
+  --sys:#b3a6ec; --sys-bg:#27233d; --gap:#f08a8a; --gap-bg:#3a1f22; --hi:#f2b84b; color-scheme:dark;
+  --f-app:#e0c25a; --f-app-bg:#33290f; --f-service:#7fb2e6; --f-service-bg:#1b2a3a; --f-elements:#e08ad3; --f-elements-bg:#3a1f35;
+  --f-calibration:#b4d36e; --f-calibration-bg:#26301a; --f-engine:#e6a07a; --f-engine-bg:#35241b; --f-allocators:#7cc9a4; --f-allocators-bg:#18302a;
+  --f-kernels:#b3a6ec; --f-kernels-bg:#27233d; --f-model:#7fd0de; --f-model-bg:#14303a; --f-platform:#a9b4bd; --f-platform-bg:#262d33;
+}
 html,body{height:100%}
 body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.45;overflow:hidden}
 .app{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr)}
@@ -104,7 +115,7 @@ svg#c.panning{cursor:grabbing}
     <button class="btn" id="zin" type="button" aria-label="Zoom in">+</button>
     <button class="btn" id="fit" type="button">Fit</button>
     <button class="btn" id="reset" type="button">Reset layout</button>
-    <button class="btn" id="layers" type="button" title="Rows by tier: application, services, GStreamer plugins, element internals, resources, machine">By layer</button>
+    <button class="btn" id="layers" type="button" title="One band per source folder, in the order of the calls: app, service, elements, calibration, engine, model, kernels, allocators, platform">By layer</button>
     <span class="sp"></span>
     <button class="btn" id="tp" type="button" aria-pressed="true">Details</button>
   </div>
@@ -126,7 +137,13 @@ svg#c.panning{cursor:grabbing}
 </div>
 
 <script>
-const G={req:['--req','--req-bg'],eng:['--eng','--eng-bg'],mem:['--mem','--mem-bg'],sys:['--sys','--sys-bg'],gap:['--gap','--gap-bg']};
+/* a box's group is the source folder of its code (user, 2026-11-30), in the order of the code's layers; a subfolder takes
+   its folder's color */
+const FOLDERS=['app','service','elements','calibration','engine','engine/layout','engine/runtime','engine/expert','engine/strategy','model',
+ 'model/loader','model/nvfp4','model/gguf','kernels','kernels/cpu','kernels/cuda','allocators','platform'];
+const TOP=g=>(g||'').split('/')[0];
+const BANDS=FOLDERS.filter(f=>!f.includes('/'));
+const G=new Proxy({},{get:(o,g)=>g==='gap'?['--gap','--gap-bg']:FOLDERS.includes(g)?['--f-'+TOP(g),'--f-'+TOP(g)+'-bg']:['--muted','--row']});
 // Generated from the ledger: GET /api/map (boxes = component entries, rows = members, calls = member-anchored references).
 let D={},N=[],E=[],GAPS={},ASSUME={},OPEN={},ISSUE={};
 const FORM={function:'f',property:'q',pad:'p',event:'s',info:'k',missing:'x'};
@@ -151,26 +168,43 @@ function callGraph(apiOnly){
  N.slice().sort((x,y)=>inn[x.id].size-inn[y.id].size).forEach(n=>{if(!state[n.id])dfs(n.id)});
  return{out,inn,back};
 }
-/* layer layout: one row per tier from the ledger (application, services, GStreamer plugins, objects inside an element,
-   resources, machine), top to bottom; boxes without a tier go in a last row by API dependency. Inside a row: flow order
-   (depth over all calls, pads and events), then barycentre sweeps against the neighbouring rows to cut crossings. */
-const TIERS=['app','service','element','engine','resource','platform'];
-function layerLayout(){
- const D=callGraph(true),F=callGraph(false),GX=40,GY=90,dep={},rank={};N.forEach(n=>{dep[n.id]=0;rank[n.id]=0});
+/* layer layout: one band per top-level source folder (the box's group), in the order of the calls, top to bottom; a box
+   in no folder goes in a last band. Inside a band the folder's own boxes come first, then each subfolder's, every folder
+   a contiguous segment; inside a segment: flow order (depth over all calls, pads and events), then barycentre sweeps
+   against the neighbouring bands to cut crossings. A band wider than the view allows wraps onto lines of balanced
+   width, in that order: the line width is the one that brings the whole layout's proportions closest to the view's
+   (@aspect, width / height); the lines of one band sit closer together than two bands. */
+function layerLayout(aspect){
+ const D=callGraph(true),F=callGraph(false),GX=40,GY=90,GL=36,dep={},rank={};N.forEach(n=>{dep[n.id]=0;rank[n.id]=0});
  for(let k=0;k<N.length;k++){let ch=false;
   N.forEach(n=>D.out[n.id].forEach(v=>{if(!D.back.has(n.id+'>'+v)&&dep[n.id]<dep[v]+1){dep[n.id]=dep[v]+1;ch=true}}));
   N.forEach(n=>F.out[n.id].forEach(v=>{if(!F.back.has(n.id+'>'+v)&&rank[v]<rank[n.id]+1){rank[v]=rank[n.id]+1;ch=true}}));
   if(!ch)break}
  const byKey=Object.fromEntries(N.map(n=>[n.id,n]));
- const row=n=>{const t=TIERS.indexOf(n.tier);return t>=0?t:TIERS.length};
- const rows=[];N.forEach(n=>{(rows[row(n)]=rows[row(n)]||[]).push(n)});
- const R=rows.filter(Boolean);R.forEach(r=>r.sort((a,b)=>rank[a.id]-rank[b.id]||a.t.localeCompare(b.t)));
+ const band=n=>{const t=BANDS.indexOf(TOP(n.g));return t>=0?t:BANDS.length};
+ const seg=n=>{const t=FOLDERS.indexOf(n.g);return t>=0?t:FOLDERS.length};
+ const rows=[];N.forEach(n=>{(rows[band(n)]=rows[band(n)]||[]).push(n)});
+ const R=rows.filter(Boolean);R.forEach(r=>r.sort((a,b)=>seg(a)-seg(b)||rank[a.id]-rank[b.id]||a.t.localeCompare(b.t)));
  const nb={};N.forEach(n=>nb[n.id]=[...F.inn[n.id],...F.out[n.id]]);
  const pos={};const setPos=()=>R.forEach(r=>r.forEach((n,i)=>pos[n.id]=(i+.5)/r.length));setPos();
  for(let s=0;s<8;s++){const order=s%2?R.slice().reverse():R;order.forEach(r=>{
    r.forEach(n=>{const p=nb[n.id].filter(u=>!r.includes(byKey[u])).map(u=>pos[u]);n.bc=p.length?p.reduce((x,y)=>x+y,0)/p.length:pos[n.id]});
-   r.sort((a,b)=>a.bc-b.bc);r.forEach((n,i)=>pos[n.id]=(i+.5)/r.length)})}
- const width=r=>r.reduce((x,n)=>x+n.w+GX,-GX),W=Math.max(...R.map(width));
+   r.sort((a,b)=>seg(a)-seg(b)||a.bc-b.bc);r.forEach((n,i)=>pos[n.id]=(i+.5)/r.length)})}
+ const width=r=>r.reduce((x,n)=>x+n.w+GX,-GX);
+ /* a tier as lines of about equal width, none wider than @limit unless one box is */
+ const wrap=(r,limit)=>{const k=Math.max(1,Math.ceil(width(r)/limit)),target=width(r)/k,out=[[]];let w=-GX;
+  r.forEach(n=>{const line=out[out.length-1];if(line.length&&out.length<k&&w+GX+n.w>target+n.w/2){out.push([]);w=-GX}
+   out[out.length-1].push(n);w+=GX+n.w});return out};
+ const lay=limit=>{const lines=[],tier=[];R.forEach(r=>wrap(r,limit).forEach(l=>{lines.push(l);tier.push(TOP(r[0].g))}));return{lines,tier}};
+ const extent=({lines,tier})=>{let h=-GY;lines.forEach((l,i)=>{h+=Math.max(...l.map(n=>n.h))+(i&&tier[i]===tier[i-1]?GL:GY)});
+  return[Math.max(...lines.map(width)),h]};
+ const want=aspect>0?aspect:16/9,widest=Math.max(...N.map(n=>n.w)),full=Math.max(...R.map(width));
+ const score=L=>{const[w,h]=extent(L);return Math.abs(Math.log(w/h/want))};
+ let chosen=lay(full),chosenScore=score(chosen);
+ for(let limit=widest;limit<full;limit+=Math.max(100,(full-widest)/40)){const L=lay(limit),c=score(L);
+  if(c<chosenScore-1e-9){chosenScore=c;chosen=L}}
+ const lineTier=chosen.tier;R.length=0;chosen.lines.forEach(l=>R.push(l));
+ const W=Math.max(...R.map(width));
  const pack=r=>{let x=20+(W-width(r))/2;r.forEach(n=>{n.x=x;x+=n.w+GX})};
  /* then reorder each row to minimise the summed horizontal distance between the source and target of every call:
     move one box to every other place of its row, keep the best move, until no move shortens the arrows */
@@ -179,10 +213,13 @@ function layerLayout(){
  R.forEach(pack);let best=cost();
  for(let pass=0,better=true;better&&pass<50;pass++){better=false;
   R.forEach(r=>{for(let i=0;i<r.length;i++){const n=r[i];let bi=i;
-   for(let j=0;j<r.length;j++){if(j===i)continue;r.splice(i,1);r.splice(j,0,n);pack(r);const c=cost();
+   for(let j=0;j<r.length;j++){if(j===i)continue;r.splice(i,1);r.splice(j,0,n);
+    /* the folders stay contiguous segments, in folder order */
+    if(r.some((m,k)=>k&&seg(m)<seg(r[k-1]))){r.splice(j,1);r.splice(i,0,n);continue}
+    pack(r);const c=cost();
     if(c<best-1e-6){best=c;bi=j;better=true}r.splice(j,1);r.splice(i,0,n)}
    if(bi!==i){r.splice(i,1);r.splice(bi,0,n)}pack(r)}})}
- let y=20;R.forEach(r=>{pack(r);r.forEach(n=>n.y=y);y+=Math.max(...r.map(n=>n.h))+GY});
+ let y=20;R.forEach((r,i)=>{if(i)y+=lineTier[i]===lineTier[i-1]?GL:GY;pack(r);r.forEach(n=>n.y=y);y+=Math.max(...r.map(n=>n.h))});
 }
 /* automatic layout: columns by call depth (longest path, cycles broken), rows ordered by the barycentre of callers */
 function autoLayout(){
@@ -283,7 +320,8 @@ svg.addEventListener('wheel',ev=>{ev.preventDefault();const[px,py]=local(ev);zoo
 document.getElementById('zin').onclick=()=>{const r=svg.getBoundingClientRect();zoomAt(r.width/2,r.height/2,1.25)};
 document.getElementById('zout').onclick=()=>{const r=svg.getBoundingClientRect();zoomAt(r.width/2,r.height/2,.8)};
 document.getElementById('fit').onclick=fit;
-document.getElementById('layers').onclick=()=>{layerLayout();N.forEach(placeNode);savePos();routeAll();fit()};
+document.getElementById('layers').onclick=()=>{const r=svg.getBoundingClientRect();layerLayout(r.width&&r.height?r.width/r.height:0);
+ N.forEach(placeNode);savePos();routeAll();fit()};
 document.getElementById('reset').onclick=()=>{N.forEach(n=>{n.x=n.x0;n.y=n.y0;placeNode(n)});try{localStorage.removeItem(KEY)}catch(e){}routeAll();fit()};
 
 /* ---------- pointer: drag boxes, pan, pinch, click ---------- */
@@ -360,7 +398,7 @@ function renderPanel(){
   if(GAPS[e[5]]||ASSUME[e[5]]){const s3=h('section');s3.append(h('h3',null,GAPS[e[5]]?'Open point':'Assumption to confirm'),h('p','hint',GAPS[e[5]]||ASSUME[e[5]]));panel.append(s3)}
  }else{
   const head=h('div');head.append(h('h2',null,'Components, interfaces and calls'),h('p','hint','Drag a box to move it; its links follow. Drag the background to pan; scroll or pinch to zoom. Select a box or a numbered link for details. The layout is automatic; positions you drag are kept in this browser until Reset layout. The map is generated from the ledger and refreshes when the ledger changes.'));panel.append(head);
-  const lg=h('div','legend');[['--req','--req-bg','Request path'],['--eng','--eng-bg','Inference engine'],['--mem','--mem-bg','Model and memory'],['--sys','--sys-bg','Machine and telemetry'],['--gap','--gap-bg','Not defined yet']].forEach(([c,b,t])=>{const s=h('span');const i=h('i','sw');i.style.background=`var(${b})`;i.style.borderColor=`var(${c})`;s.append(i,t);lg.append(s)});{const s=h('span');const i=h('b',null,'✓');i.style.color='var(--mem)';s.append(i,'Implemented (row), done/total rows (box)');lg.append(s)}panel.append(lg);
+  const lg=h('div','legend');[...BANDS.map(f=>['--f-'+f,'--f-'+f+'-bg','src/'+f]),['--gap','--gap-bg','Not defined yet']].forEach(([c,b,t])=>{const s=h('span');const i=h('i','sw');i.style.background=`var(${b})`;i.style.borderColor=`var(${c})`;s.append(i,t);lg.append(s)});{const s=h('span');const i=h('b',null,'✓');i.style.color='var(--mem)';s.append(i,'Implemented (row), done/total rows (box)');lg.append(s)}panel.append(lg);
  }
  [['Assumptions to confirm',ASSUME],['Not defined yet',GAPS],['Open issues',OPEN]].forEach(([t,M])=>{
   const sec=h('section');sec.append(h('h3',null,t));const ul=h('ul','list gaps');
