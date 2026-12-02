@@ -842,6 +842,21 @@ def member_remove(con, author, eid, key, reason):
     return f"removed {fmt_id(eid)}.{key}"
 
 
+def component_remove(con, author, eid, reason):
+    """Take an entry off the component map: its box, its rows and every call anchored on the box (from it, or to one
+    of its rows). The entry, its plain references and its comments stay."""
+    eid = parse_id(eid)
+    with tx(con):
+        _can_edit(con, author, _entry(con, eid))
+        if not con.execute("DELETE FROM components WHERE entry_id=?", (eid,)).rowcount:
+            raise LedgerError(f"{fmt_id(eid)} is not on the component map")
+        n_rows = con.execute("DELETE FROM members WHERE entry_id=?", (eid,)).rowcount
+        n_calls = con.execute("DELETE FROM refs WHERE to_member<>'' AND (from_id=? OR to_id=?)", (eid, eid)).rowcount
+        _touch(con, eid)
+        _comment(con, eid, author, f"[component removed: {n_rows} rows, {n_calls} calls] {clean(reason)}")
+    return f"removed {fmt_id(eid)} from the map ({n_rows} rows, {n_calls} calls)"
+
+
 def map_model(con):
     """Everything the component map shows, generated from the ledger: boxes, rows in box order, calls,
     and the side bar lists (assumptions to confirm, gaps, open issues)."""

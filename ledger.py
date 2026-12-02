@@ -170,6 +170,7 @@ def build_parser():
     s.add_argument("id"); s.add_argument("--member", help="row key; omit to mark the box"); s.add_argument("--where", required=True)
     s = cmd("implement-many", "implementation marks from a JSON array: [{id,member?,where}]"); s.add_argument("src")
     s = cmd("member-rm", "remove a row (refused while calls use it)"); s.add_argument("id"); s.add_argument("key"); s.add_argument("--reason", required=True)
+    s = cmd("component-rm", "take an entry off the component map: its box, rows and the calls anchored on it (the entry stays)"); s.add_argument("id"); s.add_argument("--reason", required=True)
     cmd("map", "the component map model (boxes, rows in box order, calls, side bar lists) as JSON")
     s = cmd("merge", "merge a duplicate into another entry"); s.add_argument("frm", metavar="FROM"); s.add_argument("into"); s.add_argument("--reason", required=True)
     s = cmd("similar", "candidate duplicate pairs"); s.add_argument("--threshold", type=float, default=0.4); s.add_argument("--ids", nargs="*")
@@ -261,6 +262,8 @@ def main():
             out = f"{A.implement_many(con, author, load_json(a.src))} implementation marks set"
         elif c == "member-rm":
             out = A.member_remove(con, author, a.id, a.key, text(a.reason))
+        elif c == "component-rm":
+            out = A.component_remove(con, author, a.id, text(a.reason))
         elif c == "map":
             out = A.map_model(con); as_json = True
         elif c == "merge":
