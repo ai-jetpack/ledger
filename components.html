@@ -40,6 +40,7 @@ body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14p
 .bar .sp{flex:1}
 .btn{font:inherit;font-size:13px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 10px;cursor:pointer;white-space:nowrap}
 .btn:hover{border-color:var(--muted)}
+a.btn{text-decoration:none;display:inline-block}
 .btn:focus-visible{outline:2px solid var(--hi);outline-offset:1px}
 .btn[aria-pressed="true"]{background:var(--row);border-color:var(--muted)}
 .zoom{font:500 12px var(--mono);color:var(--muted);min-width:44px;text-align:center;font-variant-numeric:tabular-nums}
@@ -79,6 +80,16 @@ svg#c.panning{cursor:grabbing}
 .edge.on .badge circle{fill:var(--hi);stroke:var(--hi)}
 .badge text{font:600 9.5px var(--mono);fill:var(--ink);text-anchor:middle;dominant-baseline:central;pointer-events:none}
 .edge.on .badge text{fill:var(--panel)}
+/* a box shows its first MAXR rows until it is selected; a pair of boxes is joined by one arrow (its calls counted),
+   the calls themselves drawn while one of their boxes, the arrow or a call is selected */
+.node .row.extra{display:none}
+.node.open .row.extra{display:inline}
+.node.open .row.more{display:none}
+.rt.more{fill:var(--muted);font-style:italic}
+.edge.detail{display:none}
+.edge.detail.show{display:inline}
+.edge.bundle.hide{display:none}
+.edge.bundle .ln{stroke-width:1.6}
 .panel{width:360px;background:var(--panel);border-left:1px solid var(--line);overflow:auto;padding:16px;padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:16px;align-content:start}
 .panel[hidden]{display:none!important}
 @media (max-width:760px){
@@ -109,6 +120,7 @@ svg#c.panning{cursor:grabbing}
 <body>
 <div class="app">
   <div class="bar">
+    <a class="btn back" href="/" title="Back to the ledger's graph view">← Graph</a>
     <h1>MoE engine component map</h1>
     <button class="btn" id="zout" type="button" aria-label="Zoom out">−</button>
     <span class="zoom" id="zl">100%</span>
@@ -146,6 +158,11 @@ const BANDS=FOLDERS.filter(f=>!f.includes('/'));
 const G=new Proxy({},{get:(o,g)=>g==='gap'?['--gap','--gap-bg']:FOLDERS.includes(g)?['--f-'+TOP(g),'--f-'+TOP(g)+'-bg']:['--muted','--row']});
 // Generated from the ledger: GET /api/map (boxes = component entries, rows = members, calls = member-anchored references).
 let D={},N=[],E=[],GAPS={},ASSUME={},OPEN={},ISSUE={};
+/* rows a box shows until selected, and the widest box */
+const MAXR=6,MAXW=340;
+const shownRows=n=>n.rows.length>MAXR?MAXR+1:n.rows.length;
+/* @text cut to about @px pixels at @cw pixels a character */
+const clip=(text,px,cw)=>{const k=Math.floor(px/cw);return text.length>k?text.slice(0,Math.max(1,k-1))+'…':text};
 const FORM={function:'f',property:'q',pad:'p',event:'s',info:'k',missing:'x'};
 function build(m){
  m.nodes.forEach(n=>{
@@ -156,7 +173,9 @@ function build(m){
  m.edges.forEach(x=>E.push([x.source,x.source_member,x.target,x.target_member,x.what,x.basis||'']));
  m.gaps.forEach(x=>GAPS[x.id]=x.title);m.assumptions.forEach(x=>ASSUME[x.id]=x.title);m.open.forEach(x=>OPEN[x.id]=x.title);
  [...m.gaps,...m.assumptions,...m.open].forEach(x=>ISSUE[x.id]=x);
+ /* box sizes, then the default layout: one band per source folder, wrapped to the window's proportions */
  autoLayout();
+ const panelW=matchMedia('(max-width:760px)').matches?0:360;layerLayout((innerWidth-panelW)/Math.max(1,innerHeight-50));
 }
 /* call graph: caller -> callee sets, with back edges that break cycles */
 function callGraph(apiOnly){
@@ -225,7 +244,7 @@ function layerLayout(aspect){
 function autoLayout(){
  const H0=42,R0=20,P0=8,GX=110,GY=36,by=Object.fromEntries(N.map(n=>[n.id,n]));
  N.forEach(n=>{const lens=[n.t.length*8.5,n.l.length*6.4+(n.rows.some(r=>r[5])||n.impl?60:0),...n.rows.map(r=>r[1].length*6.6+(r[5]?16:0))];
-  n.w=Math.round(Math.min(560,Math.max(190,...lens)+28));n.h=H0+n.rows.length*R0+P0});
+  n.w=Math.round(Math.min(MAXW,Math.max(190,...lens)+28));n.h=H0+shownRows(n)*R0+P0});
  const{out,inn,back}=callGraph();
  const rank={};N.forEach(n=>rank[n.id]=0);
  for(let k=0;k<N.length;k++){let ch=false;N.forEach(n=>out[n.id].forEach(v=>{if(!back.has(n.id+'>'+v)&&rank[v]<rank[n.id]+1){rank[v]=rank[n.id]+1;ch=true}}));if(!ch)break}
@@ -237,12 +256,15 @@ function autoLayout(){
 }
 function start(){
 /* ---------- model ---------- */
-const HDR=42,RH=20,PAD=8,KEY='ledger-map-pos';
+const HDR=42,RH=20,PAD=8,KEY='ledger-map-pos-2';
 const byId=Object.fromEntries(N.map(n=>[n.id,n]));
-N.forEach(n=>{n.h=HDR+n.rows.length*RH+PAD;n.ri=Object.fromEntries(n.rows.map((r,i)=>[r[0],i]));n.x0=n.x;n.y0=n.y});
+N.forEach(n=>{n.hShut=HDR+shownRows(n)*RH+PAD;n.hOpen=HDR+n.rows.length*RH+PAD;n.h=n.hShut;n.open=false;
+ n.ri=Object.fromEntries(n.rows.map((r,i)=>[r[0],i]));n.x0=n.x;n.y0=n.y});
 try{const s=JSON.parse(localStorage.getItem(KEY)||'{}');for(const id in s)if(byId[id]){byId[id].x=s[id][0];byId[id].y=s[id][1]}}catch(e){}
 function savePos(){try{localStorage.setItem(KEY,JSON.stringify(Object.fromEntries(N.map(n=>[n.id,[n.x,n.y]]))))}catch(e){}}
-const rowY=(n,k)=>n.y+HDR+n.ri[k]*RH+RH/2, cx=n=>n.x+n.w/2, cy=n=>n.y+n.h/2;
+/* a row's middle; a hidden row of a shut box is reached through its "more" row */
+const rowY=(n,k)=>{const i=n.ri[k];return n.y+HDR+(n.open||i<MAXR||n.rows.length<=MAXR?i:MAXR)*RH+RH/2},
+ cx=n=>n.x+n.w/2, cy=n=>n.y+n.h/2;
 const rowOf=(n,k)=>n.rows[n.ri[k]];
 
 /* ---------- svg helpers ---------- */
@@ -252,32 +274,67 @@ function el(tag,a,p){const e=document.createElementNS(ns,tag);for(const k in a)e
 /* ---------- nodes ---------- */
 N.forEach(n=>{
  const[c,bg]=G[n.g],g=el('g',{class:'node',tabindex:0,role:'button','data-id':n.id,'aria-label':n.t},gN);n.el=g;
- el('rect',{width:n.w,height:n.h,rx:7,style:'fill:var(--panel)'},g);
+ n.bg=el('rect',{width:n.w,height:n.h,rx:7,style:'fill:var(--panel)'},g);
  el('path',{d:`M0,${HDR-4} V7 a7,7 0 0 1 7,-7 H${n.w-7} a7,7 0 0 1 7,7 V${HDR-4} Z`,style:`fill:var(${bg})`},g);
- el('text',{x:10,y:17,class:'nt'},g).textContent=n.t;
- el('text',{x:10,y:33,class:'nid'},g).textContent=n.l;
+ el('text',{x:10,y:17,class:'nt'},g).textContent=clip(n.t,n.w-20,7.6);
+ el('text',{x:10,y:33,class:'nid'},g).textContent=clip(n.l,n.w-70,6.4);
  const nImpl=n.rows.filter(r=>r[5]).length;
  if(n.impl||nImpl){const t=el('text',{x:n.w-8,y:33,'text-anchor':'end',class:'okc'},g);t.textContent=`✓ ${nImpl}/${n.rows.length}`;el('title',{},t).textContent='implemented: '+(n.impl||'rows only')}
- n.rows.forEach((r,i)=>{const y=HDR+i*RH,rg=el('g',{class:'row','data-r':n.id+'.'+r[0]},g);
+ n.rows.forEach((r,i)=>{const y=HDR+i*RH,rg=el('g',{class:'row'+(n.rows.length>MAXR&&i>=MAXR?' extra':''),'data-r':n.id+'.'+r[0]},g);
   el('rect',{x:4,y:y+1,width:n.w-8,height:RH-2,rx:3,class:'rw'},rg);
-  el('text',{x:10,y:y+RH/2+4,class:'rt'+(r[3]==='x'?' miss':'fx'.includes(r[3])?'':' kind')},rg).textContent=r[1];
+  el('text',{x:10,y:y+RH/2+4,class:'rt'+(r[3]==='x'?' miss':'fx'.includes(r[3])?'':' kind')},rg).textContent=clip(r[1],n.w-34,6.6);
   if(r[5])el('text',{x:n.w-10,y:y+RH/2+4,'text-anchor':'end',class:'ok'},rg).textContent='✓';
   if(r[2]||r[5])el('title',{},rg).textContent=[r[2],r[5]&&'implemented: '+r[5]].filter(Boolean).join('\n');});
- el('rect',{width:n.w,height:n.h,rx:7,class:'frame',style:`stroke:var(${c})${n.g==='gap'?';stroke-dasharray:6 4':''}`},g);
+ if(n.rows.length>MAXR){const y=HDR+MAXR*RH,rg=el('g',{class:'row more'},g);
+  el('text',{x:10,y:y+RH/2+4,class:'rt more'},rg).textContent=`+${n.rows.length-MAXR} more: select the box`}
+ n.frame=el('rect',{width:n.w,height:n.h,rx:7,class:'frame',style:`stroke:var(${c})${n.g==='gap'?';stroke-dasharray:6 4':''}`},g);
  g.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();select({node:n.id})}});
 });
 function placeNode(n){n.el.setAttribute('transform',`translate(${n.x},${n.y})`)}
+/* a selected box shows every row, drawn over its neighbours */
+function setOpen(n,on){if(n.open===on)return;n.open=on;n.h=on?n.hOpen:n.hShut;n.el.classList.toggle('open',on);
+ n.bg.setAttribute('height',n.h);n.frame.setAttribute('height',n.h);if(on)gN.appendChild(n.el)}
 
 /* ---------- edges ---------- */
 E.forEach((e,i)=>{
  const gap=!!GAPS[e[5]],pad=e[3]==='sink';
- const g=el('g',{class:'edge'+(gap?' gap':'')+(pad?' pad':''),'data-i':i},gE);
+ const g=el('g',{class:'edge detail'+(gap?' gap':'')+(pad?' pad':''),'data-i':i},gE);
  const hit=el('path',{class:'hit'},g),ln=el('path',{class:'ln','marker-end':gap?'url(#arg)':'url(#ar)'},g);
  const bd=el('g',{class:'badge'},g);el('circle',{r:8.5},bd);el('text',{},bd).textContent=i+1;
  el('title',{},g).textContent=`${i+1}. ${byId[e[0]].t} → ${rowOf(byId[e[2]],e[3])[1]}: ${e[4]}`;
  e.el={g,hit,ln,bd};
 });
+/* the arrows: one per (caller, callee) pair of boxes, its calls in .calls */
+const BU=[],buOf={};
+E.forEach((e,i)=>{if(e[0]===e[2])return;const k=e[0]+'>'+e[2];if(buOf[k]==null){buOf[k]=BU.length;BU.push({a:e[0],b:e[2],calls:[]})}
+ BU[buOf[k]].calls.push(i)});
+BU.forEach((u,k)=>{const gap=u.calls.every(i=>!!GAPS[E[i][5]]);
+ const g=el('g',{class:'edge bundle'+(gap?' gap':''),'data-b':k},gE);
+ const hit=el('path',{class:'hit'},g),ln=el('path',{class:'ln','marker-end':gap?'url(#arg)':'url(#ar)'},g);
+ const bd=el('g',{class:'badge'},g);el('circle',{r:8.5},bd);el('text',{},bd).textContent=u.calls.length;
+ el('title',{},g).textContent=`${byId[u.a].t} → ${byId[u.b].t}: ${u.calls.length} call${u.calls.length>1?'s':''}`;
+ u.el={g,hit,ln,bd}});
+const bundleOf=i=>buOf[E[i][0]+'>'+E[i][2]];
+/* a cubic from P leaving along @dir to Q arriving along @qdir; the badge at its middle */
+function curve(P,dir,Q,qdir,el2){const d=Math.max(40,Math.min(180,Math.hypot(Q[0]-P[0],Q[1]-P[1])/2.5));
+ const c1=[P[0]+dir[0]*d,P[1]+dir[1]*d],c2=[Q[0]+qdir[0]*d,Q[1]+qdir[1]*d];
+ const path=`M${P[0]},${P[1]} C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${Q[0]},${Q[1]}`;
+ el2.hit.setAttribute('d',path);el2.ln.setAttribute('d',path);
+ const X=(P[0]+3*c1[0]+3*c2[0]+Q[0])/8,Y=(P[1]+3*c1[1]+3*c2[1]+Q[1])/8;el2.bd.setAttribute('transform',`translate(${X},${Y})`)}
+function routeBundles(){
+ /* side of the caller it leaves: right or left when the boxes do not overlap across, else bottom or top */
+ const side=u=>{const A=byId[u.a],B=byId[u.b],gx=Math.max(B.x-(A.x+A.w),A.x-(B.x+B.w));
+  return gx>30?(cx(B)>cx(A)?'r':'l'):(cy(B)>cy(A)?'b':'t')};
+ const opp={r:'l',l:'r',b:'t',t:'b'},S=BU.map(side),outs={},ins={};
+ BU.forEach((u,k)=>{(outs[u.a+S[k]]=outs[u.a+S[k]]||[]).push(k);(ins[u.b+opp[S[k]]]=ins[u.b+opp[S[k]]]||[]).push(k)});
+ const fo={},fi={},along=(n,s)=>s==='l'||s==='r'?cy(n):cx(n);
+ for(const g in outs){const L=outs[g],s=S[L[0]];L.sort((p,q)=>along(byId[BU[p].b],s)-along(byId[BU[q].b],s));L.forEach((k,j)=>fo[k]=(j+1)/(L.length+1))}
+ for(const g in ins){const L=ins[g],s=opp[S[L[0]]];L.sort((p,q)=>along(byId[BU[p].a],s)-along(byId[BU[q].a],s));L.forEach((k,j)=>fi[k]=(j+1)/(L.length+1))}
+ const port=(n,s,f)=>s==='r'?[n.x+n.w,n.y+n.h*f]:s==='l'?[n.x,n.y+n.h*f]:s==='b'?[n.x+n.w*f,n.y+n.h]:[n.x+n.w*f,n.y];
+ const dirOf={r:[1,0],l:[-1,0],b:[0,1],t:[0,-1]};
+ BU.forEach((u,k)=>{const s=S[k],t=opp[s];curve(port(byId[u.a],s,fo[k]),dirOf[s],port(byId[u.b],t,fi[k]),dirOf[t],u.el)})}
 function routeAll(){
+ routeBundles();
  const sides=E.map(e=>{const[a,ar,b,br]=e,A=byId[a],B=byId[b],ty=rowY(B,br);
   if(ar)return cx(B)>cx(A)?'r':'l';
   const gx=Math.max(B.x-(A.x+A.w),A.x-(B.x+B.w));
@@ -331,7 +388,8 @@ svg.addEventListener('pointerdown',ev=>{
  svg.setPointerCapture(ev.pointerId);ptrs.set(ev.pointerId,local(ev));
  if(ptrs.size===2){const[a,b]=[...ptrs.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1]),k:view.k,m:[(a[0]+b[0])/2,(a[1]+b[1])/2],vx:view.x,vy:view.y};mode='pinch';if(drag)drag.n.el.classList.remove('dragging');drag=null;return}
  const p=local(ev);start=p;moved=false;
- const ne=ev.target.closest('.node'),ee=ev.target.closest('.edge');downTarget=ne?{node:ne.dataset.id}:ee?{edge:+ee.dataset.i}:null;
+ const ne=ev.target.closest('.node'),ee=ev.target.closest('.edge');
+ downTarget=ne?{node:ne.dataset.id}:ee?(ee.dataset.b!=null?{bundle:+ee.dataset.b}:{edge:+ee.dataset.i}):null;
  if(ne){const n=byId[ne.dataset.id];mode='node';drag={n,ox:(p[0]-view.x)/view.k-n.x,oy:(p[1]-view.y)/view.k-n.y};gN.appendChild(n.el)}
  else{mode='pan';drag={vx:view.x,vy:view.y}}
 });
@@ -364,16 +422,23 @@ function select(s){sel=s;
  const hotE=new Set();
  if(s&&s.node!=null)E.forEach((e,i)=>{if(e[0]===s.node||e[2]===s.node)hotE.add(i)});
  if(s&&s.edge!=null)hotE.add(s.edge);
+ if(s&&s.bundle!=null)BU[s.bundle].calls.forEach(i=>hotE.add(i));
+ N.forEach(n=>setOpen(n,!!s&&s.node===n.id));
  const iss=s&&s.issue?ISSUE[s.issue]:null,hotN=new Set(iss?iss.components:[]);
  if(iss)E.forEach((e,i)=>{if(e[5]===iss.id||(hotN.has(e[0])&&hotN.has(e[2])))hotE.add(i)});
  N.forEach(n=>{n.el.classList.toggle('sel',!!s&&(s.node===n.id||hotN.has(n.id)));n.el.classList.toggle('dimn',!!iss&&!hotN.has(n.id))});
  try{iss?localStorage.setItem('ledger-map-issue',iss.id):localStorage.removeItem('ledger-map-issue')}catch(e){}
  const hotR=new Set();
- E.forEach((e,i)=>{const on=hotE.has(i);e.el.g.classList.toggle('on',on);e.el.g.classList.toggle('dim',!!s&&!on);
+ /* the calls shown replace their arrows; an issue lights the arrows between its boxes */
+ const hideB=new Set([...hotE].map(bundleOf).filter(k=>k!=null));
+ BU.forEach((u,k)=>{const on=!!iss&&hotN.has(u.a)&&hotN.has(u.b);u.el.g.classList.toggle('hide',hideB.has(k));
+  u.el.g.classList.toggle('on',on);u.el.g.classList.toggle('dim',!!s&&!on);
+  u.el.ln.setAttribute('marker-end',on?'url(#arh)':u.el.g.classList.contains('gap')?'url(#arg)':'url(#ar)')});
+ E.forEach((e,i)=>{const on=hotE.has(i);e.el.g.classList.toggle('show',on);e.el.g.classList.toggle('on',on);e.el.g.classList.toggle('dim',!!s&&!on);
   e.el.ln.setAttribute('marker-end',on?'url(#arh)':!!GAPS[e[5]]?'url(#arg)':'url(#ar)');
   if(on){hotR.add(e[2]+'.'+e[3]);if(e[1])hotR.add(e[0]+'.'+e[1])}});
  gN.querySelectorAll('.row').forEach(r=>r.classList.toggle('on',hotR.has(r.dataset.r)));
- renderPanel();
+ routeAll();renderPanel();
 }
 function h(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
 function callItem(i,dirOut){const e=E[i],B=byId[e[2]],r=rowOf(B,e[3]),li=h('li',!!GAPS[e[5]]?'g':'');
@@ -391,13 +456,16 @@ function renderPanel(){
   if(out.length){const s=h('section');s.append(h('h3',null,'Calls'));const u=h('ul','list');out.forEach(i=>u.append(callItem(i,true)));s.append(u);panel.append(s)}
   if(inc.length){const s=h('section');s.append(h('h3',null,'Called by'));const u=h('ul','list');inc.forEach(i=>u.append(callItem(i,false)));s.append(u);panel.append(s)}
   if(n.docs){const s=h('section');s.append(h('h3',null,'GStreamer documentation'));const u=h('ul','list');n.docs.forEach(k=>{const li=h('li');const a=h('a',null,D[k][0]);a.href=D[k][1];a.target='_blank';a.rel='noopener';li.append(a);u.append(li)});s.append(u);panel.append(s)}
+ }else if(sel&&sel.bundle!=null){const u=BU[sel.bundle];
+  const head=h('div');head.append(h('h2',null,`${byId[u.a].t} → ${byId[u.b].t}`),h('div','meta',`${u.calls.length} call${u.calls.length>1?'s':''}`));panel.append(head);
+  const s=h('section');s.append(h('h3',null,'Calls'));const ul=h('ul','list');u.calls.forEach(i=>ul.append(callItem(i,true)));s.append(ul);panel.append(s);
  }else if(sel&&sel.edge!=null){const e=E[sel.edge],A=byId[e[0]],B=byId[e[2]],r=rowOf(B,e[3]);
   const head=h('div');head.append(h('h2',null,`Call ${sel.edge+1}: ${A.t} → ${B.t}`),h('div','meta',e[5]));panel.append(head);
   const s=h('section');s.append(h('h3',null,'Called interface'));const u=h('ul','list');u.append(h('li',!!GAPS[e[5]]?'g':'',r[2]||r[1]));s.append(u);panel.append(s);
   const s2=h('section');s2.append(h('h3',null,'What passes'),h('p','hint',e[4]));panel.append(s2);
   if(GAPS[e[5]]||ASSUME[e[5]]){const s3=h('section');s3.append(h('h3',null,GAPS[e[5]]?'Open point':'Assumption to confirm'),h('p','hint',GAPS[e[5]]||ASSUME[e[5]]));panel.append(s3)}
  }else{
-  const head=h('div');head.append(h('h2',null,'Components, interfaces and calls'),h('p','hint','Drag a box to move it; its links follow. Drag the background to pan; scroll or pinch to zoom. Select a box or a numbered link for details. The layout is automatic; positions you drag are kept in this browser until Reset layout. The map is generated from the ledger and refreshes when the ledger changes.'));panel.append(head);
+  const head=h('div');head.append(h('h2',null,'Components, interfaces and calls'),h('p','hint','Drag a box to move it; its links follow. Drag the background to pan; scroll or pinch to zoom. Each arrow joins a caller to a callee and counts its calls; select a box to see all its rows and its calls one by one, or an arrow to list its calls. The layout is automatic; positions you drag are kept in this browser until Reset layout. The map is generated from the ledger and refreshes when the ledger changes.'));panel.append(head);
   const lg=h('div','legend');[...BANDS.map(f=>['--f-'+f,'--f-'+f+'-bg','src/'+f]),['--gap','--gap-bg','Not defined yet']].forEach(([c,b,t])=>{const s=h('span');const i=h('i','sw');i.style.background=`var(${b})`;i.style.borderColor=`var(${c})`;s.append(i,t);lg.append(s)});{const s=h('span');const i=h('b',null,'✓');i.style.color='var(--mem)';s.append(i,'Implemented (row), done/total rows (box)');lg.append(s)}panel.append(lg);
  }
  [['Assumptions to confirm',ASSUME],['Not defined yet',GAPS],['Open issues',OPEN]].forEach(([t,M])=>{
